@@ -6,6 +6,8 @@
    • Dot cursor: two small dots replace the system cursor. They glide after
      the pointer, part slightly while moving and merge again when it stops.
    • Cursor label: an "Open" pill takes over from the dots on product links.
+   • Link sounds: a short, quiet tick when the pointer enters a link, and a
+     lower tap when a link is clicked.
    The dot cursor is only used with a mouse or trackpad, and never when the
    user prefers reduced motion: those visitors keep their system cursor.
    ========================================================================== */
@@ -269,6 +271,74 @@
       if (!dotCursor) link.addEventListener("mousemove", moveLabel);
       link.addEventListener("mouseleave", function () {
         label.classList.remove("is-on");
+      });
+    });
+  }
+
+  /* -- Link sounds ------------------------------------------------------ */
+  // Two very short, soft sounds: a "tick" each time the pointer enters a link,
+  // and a lower, slightly fuller "tap" when a link is clicked. Mouse and
+  // trackpad only: nothing plays on touch, on keyboard focus or when a link is
+  // opened from the keyboard, so it never talks over a screen reader.
+  // Browsers keep a page silent until the visitor has clicked or pressed a
+  // key on it, so the first hovers of a visit may make no sound.
+  // The sounds are made on the spot by the browser (no audio files to load).
+  var AudioCtx = window.AudioContext || window.webkitAudioContext;
+
+  // Visitors who ask their system to reduce motion get silence too: there is
+  // no "reduce sound" setting to check, and the two needs often go together.
+  if (finePointer && !reduceMotion && AudioCtx) {
+    // pitch in Hz (higher = brighter), length in seconds, volume from 0 to 1
+    var HOVER_SOUND = { pitch: 880, length: 0.06, volume: 0.05 };
+    var CLICK_SOUND = { pitch: 440, length: 0.09, volume: 0.07 };
+    var MIN_GAP = 70; // ms: sweeping across several links never machine-guns
+
+    var audio = null;
+    var lastHover = 0;
+
+    // Switch sound on at the visitor's first click or key press.
+    function unlockAudio() {
+      if (!audio) {
+        try { audio = new AudioCtx(); } catch (err) { audio = null; }
+      }
+      if (audio && audio.state === "suspended") audio.resume();
+    }
+    document.addEventListener("pointerdown", unlockAudio, { passive: true });
+    document.addEventListener("keydown", unlockAudio, { passive: true });
+
+    function playSound(sound) {
+      var t = audio.currentTime;
+      var osc = audio.createOscillator();
+      var gain = audio.createGain();
+      // A rounded tone that dips slightly in pitch, like a soft tap on wood.
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(sound.pitch, t);
+      osc.frequency.exponentialRampToValueAtTime(sound.pitch * 0.75, t + sound.length);
+      // Fade in and out quickly so there is no click at either end.
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(sound.volume, t + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + sound.length);
+      osc.connect(gain);
+      gain.connect(audio.destination);
+      osc.start(t);
+      osc.stop(t + sound.length + 0.01);
+    }
+
+    document.querySelectorAll("a[href]").forEach(function (link) {
+      link.addEventListener("mouseenter", function () {
+        // Hovers made before sound is switched on are simply skipped.
+        if (!audio || audio.state !== "running") return;
+        var nowMs = performance.now();
+        if (nowMs - lastHover < MIN_GAP) return;
+        lastHover = nowMs;
+        playSound(HOVER_SOUND);
+      });
+      link.addEventListener("click", function (e) {
+        // detail is 0 when the link was opened from the keyboard.
+        if (!audio || e.detail === 0) return;
+        // If this click is the one switching sound on, the tap is lined up
+        // and plays the moment the browser allows it.
+        playSound(CLICK_SOUND);
       });
     });
   }
