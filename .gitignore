@@ -3,3 +3,7 @@
 
 # Local tooling (Claude Code preview server config)
 .claude/
+
+# Local team notes
+/guides/
+/worklog/
